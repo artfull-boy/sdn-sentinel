@@ -362,7 +362,7 @@ Full details: **[`docs/ML_DETECTOR_README.md`](docs/ML_DETECTOR_README.md)**.
 - **Two stages.** Stage 1 flags a port if the Isolation Forest anomaly score is above the alarm line
   `tau` for 2 windows in a row (held 10 s so a pulsed flood does not flicker), **or** if a host
   appears on a port away from its home port (the spoofing path). Stage 2 is a Random Forest that
-  names the type (`flood`, `slow_exhaustion`, `spoofing`), or `unknown` below 60% confidence.
+  names the type (`flood`, `slow_exhaustion`, `spoofing`), or `unknown` below 70% confidence.
 - **Trained only on normal traffic** for stage 1, so it can flag attack shapes it has never seen.
 - **Run it:** `python -m sentinel.detector` (live) or `--replay <file>` (offline). Options:
   `--no-engine`, `--log FILE`, `--model PATH`, `--interval S`, `--metrics-port N`, `--force`.
@@ -450,18 +450,27 @@ so the detector runs out of the box.
 From **[`docs/MITIGATION_RESULTS.md`](docs/MITIGATION_RESULTS.md)** (full pipeline, ONOS 2.7 + Mininet
 + detector + engine) and the detector notebook:
 
-| | ML detector | Lab 2 threshold rule |
+| | ML detector | Lab 2 rule (per-port) |
 | --- | --- | --- |
-| Attack runs detected | **8 of 8**, first alert 0 to 6 s after the start | 4 of 8, misses every slow flood |
-| Type correct (flagged windows) | 94% | no type |
-| Precision / recall (per window) | 0.92 / 0.75 | n/a |
-| False alerts | 2 per hour of normal traffic | n/a |
-| Attacks during heavy iperf (never trained on) | 4 of 4, no innocent port flagged | n/a |
+| Attack runs detected | **8 of 8** | 4 of 8 |
+| First alert after attack start | 0 to 6 s | 2 to 4 s (on the 4 it detects) |
+| Misses the slow flood | no | yes |
+| Type named correctly | 94% of attack windows | gives no type |
+| Precision / recall (per window) | 0.92 / 0.75 | 1.00 / 0.45 |
+| False alerts on normal traffic | about 2 per hour | 0 |
+| Attacks during heavy iperf (never trained on) | 4 of 4 runs, 0.88 of windows, no innocent port flagged | not measured |
+
+**Two versions of the Lab 2 rule.** The network-wide rule on the Grafana dashboard (more than 30 new
+flows per second for 3 seconds) fires on the constant flood but **never on the pulsed flood**,
+because each burst lasts only 2 seconds. For the per-port comparison above we use a per-port
+approximation of it (at least 60 new flows in one 2 second step, twice in a row); that version does
+catch the pulsed floods, but it still misses the slow flood and spoofing. Either way, the fixed
+threshold is blind to the **slow flood and to spoofing** while the flow table keeps climbing, and the
+learned detector catches both. That gap is the project's central result.
 
 Full-loop mitigation: every attack (S4, S5, S6, S7) was detected, mitigated **on the attacker's port
-only**, and released automatically once the attack stopped, with **0% collateral loss** on a
-background ping that crossed the network. The headline: the slow flood (S5) and pulsed flood (S6)
-climb the flow table while the Lab 2 rule never fires, and Sentinel catches both.
+only**, and released automatically once the attack stopped (+52.9 s, +55.5 s, +89.3 s, +59.9 s), with
+**0% collateral loss** on a background ping from h2 to h5 that does not cross the attacker's port.
 
 ---
 
